@@ -1,0 +1,16 @@
+# Xcode build products
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.moved-aside
+*.hmap
+
+# Swift Package Manager (kept for future dependency resolution)
+.build/
+.swiftpm/
+Packages/
+
+# macOS
+.DS_Store
+

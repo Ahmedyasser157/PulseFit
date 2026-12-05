@@ -1,0 +1,27 @@
+import SwiftUI
+import SwiftData
+import Charts
+
+struct InsightsView: View {
+    @Query(sort: \FoodItem.date, order: .reverse) private var foods: [FoodItem]
+    @Query(sort: \Workout.date, order: .reverse) private var workouts: [Workout]
+    @Query(sort: \ExerciseEntry.name) private var exercises: [ExerciseEntry]
+    @Query private var targets: [DailyTarget]
+    private var target: DailyTarget { targets.first ?? DailyTarget() }
+    private var lastWeek: [Date] { (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0-6, to: Calendar.current.startOfDay(for: .now)) } }
+    private func foods(on date: Date) -> [FoodItem] { foods.filter { Calendar.current.isDate($0.date, inSameDayAs: date) } }
+    var body: some View {
+        NavigationStack { ScrollView { VStack(alignment: .leading, spacing: 20) {
+            Card { VStack(alignment: .leading, spacing: 12) { Label("Weekly nutrition report", systemImage: "sparkles").font(.headline).foregroundStyle(AppStyle.mint); Text("A clear look at the last seven days of your nutrition and training.").font(.subheadline).foregroundStyle(.secondary); HStack { reportMetric("Logged days", "\(lastWeek.filter { !foods(on: $0).isEmpty }.count)/7"); Spacer(); reportMetric("Workouts", "\(workouts.filter { $0.date >= (lastWeek.first ?? .distantPast) }.count)"); Spacer(); reportMetric("Avg protein", "\(Int(avgProtein()))g") } } }
+            Card { VStack(alignment: .leading, spacing: 12) { Text("Daily calories").font(.headline); Chart { ForEach(lastWeek, id: \.self) { day in BarMark(x: .value("Day", day, unit: .day), y: .value("Calories", foods(on: day).reduce(0) { $0 + $1.calories })).foregroundStyle(AppStyle.mint.gradient).cornerRadius(5) }; RuleMark(y: .value("Goal", target.calories)).foregroundStyle(AppStyle.orange.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4,4])).annotation(position: .top, alignment: .trailing) { Text("Goal").font(.caption2).foregroundStyle(AppStyle.orange) } }.chartXAxis { AxisMarks(values: .stride(by: .day)) { AxisValueLabel(format: .dateTime.weekday(.narrow)) } }.frame(height: 170) } }
+            Card { VStack(alignment: .leading, spacing: 11) { Text("Nutrition check-in").font(.headline); let avg=avgProtein(); recommendation(title: avg < target.protein * 0.8 ? "Bring protein up" : "Protein is on track", body: avg < target.protein * 0.8 ? "Your logged average is \(Int(avg)) g. Try adding Greek yogurt, eggs, tofu, lentils, or chicken to a meal." : "Your logged average is \(Int(avg)) g, close to your \(Int(target.protein)) g daily target.", icon: "leaf.fill", color: AppStyle.cyan); let fiber=avgFiber(); recommendation(title: fiber < 25 ? "Add fiber-rich foods" : "Good fiber variety", body: fiber < 25 ? "Average fiber is \(Int(fiber)) g. Beans, oats, fruit, vegetables, and whole grains can help." : "Average logged fiber is \(Int(fiber)) g per day.", icon: "carrot.fill", color: AppStyle.orange); recommendation(title: "Hydration & micronutrients", body: "Food logs do not capture every vitamin or your fluid intake. Add varied colorful produce, and use nutrition labels to track nutrients that matter to you.", icon: "drop.fill", color: AppStyle.purple) } }
+            Card { VStack(alignment: .leading, spacing: 8) { Text("Progressive overload").font(.headline); Text(overloadTip()).font(.subheadline).foregroundStyle(.secondary); if let latest = workouts.first { Text("Last session: \(latest.title) · \(pretty(latest.date))").font(.caption).foregroundStyle(.tertiary) } } }
+            Text("Insights are generated from your saved logs on this device. They are informational and not medical advice.").font(.caption2).foregroundStyle(.tertiary).padding(.horizontal, 4)
+        }.padding(20) }.appScreen("Insights") }
+    }
+    private func avgProtein() -> Double { let logged=lastWeek.map { foods(on: $0) }.filter { !$0.isEmpty }; guard !logged.isEmpty else { return 0 }; return logged.reduce(0) { $0 + $1.reduce(0) { $0 + $1.protein } } / Double(logged.count) }
+    private func avgFiber() -> Double { let logged=lastWeek.map { foods(on: $0) }.filter { !$0.isEmpty }; guard !logged.isEmpty else { return 0 }; return logged.reduce(0) { $0 + $1.reduce(0) { $0 + $1.fiber } } / Double(logged.count) }
+    private func reportMetric(_ title: String, _ value: String) -> some View { VStack(alignment: .leading, spacing: 3) { Text(value).font(.title3.bold()).foregroundStyle(AppStyle.mint); Text(title).font(.caption2).foregroundStyle(.secondary) } }
+    private func recommendation(title: String, body: String, icon: String, color: Color) -> some View { HStack(alignment: .top, spacing: 11) { Image(systemName: icon).foregroundStyle(color).frame(width: 32,height: 32).background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 10)); VStack(alignment: .leading, spacing: 4) { Text(title).font(.subheadline.bold()); Text(body).font(.caption).foregroundStyle(.secondary) } } }
+    private func overloadTip() -> String { guard let latest=workouts.first else { return "Log a few sessions to unlock exercise-specific progression suggestions. Record weights and reps for each set." }; let session=exercises.filter { $0.workout?.persistentModelID == latest.persistentModelID }; if let strong=session.first(where: { $0.weight > 0 }) { return "For \(strong.name), if you completed every set with good form, consider adding 1–2 kg or one rep next session. Keep rest near \(strong.restSeconds) seconds." }; return "Record load and reps in \(latest.title) to track your next small, steady increase." }
+}
